@@ -350,6 +350,31 @@ fun minimax(state: GameState, depth: Int, alpha: Int, beta: Int, cpu: Player): I
     }
 }
 
+/** 人間（ONE）の手番だとして、次の1手で勝てるか */
+fun humanHasImmediateWin(state: GameState): Boolean {
+    val humanState = state.copy(currentPlayer = Player.ONE, selectedHandPiece = null, selectedBoardPos = null)
+    return generateMoves(humanState, Player.ONE).any { applyMove(humanState, it).winner == Player.ONE }
+}
+
+/**
+ * 相手に即勝ちがあるとき、それを実際に消せる手を返す（無ければ null、脅威が無くても null）。
+ * 勝ちマスに置くだけだと、小さい駒は次の手で覆われて結局負けるので、候補手を適用したあとに
+ * 相手の即勝ちが残らないかで判定する。勝ちマスを塞ぐ手を優先し、無ければ別の手で消す手を選ぶ。
+ */
+fun defendingMove(state: GameState, moves: List<Move>): Move? {
+    if (!humanHasImmediateWin(state)) return null
+    val safe = moves.filter { m ->
+        val after = applyMove(state, m)
+        after.winner != Player.ONE && !humanHasImmediateWin(after)
+    }
+    if (safe.isEmpty()) return null
+    val humanState = state.copy(currentPlayer = Player.ONE, selectedHandPiece = null, selectedBoardPos = null)
+    val threatCells = generateMoves(humanState, Player.ONE)
+        .filter { applyMove(humanState, it).winner == Player.ONE }
+        .map { it.toRow to it.toCol }.toSet()
+    return safe.filter { (it.toRow to it.toCol) in threatCells }.randomOrNull() ?: safe.random()
+}
+
 fun cpuBestMove(state: GameState, difficulty: Difficulty): Move? {
     val moves = generateMoves(state, Player.TWO)
     if (moves.isEmpty()) return null
@@ -357,15 +382,7 @@ fun cpuBestMove(state: GameState, difficulty: Difficulty): Move? {
         Difficulty.EASY -> moves.random()
         Difficulty.NORMAL -> {
             moves.firstOrNull { applyMove(state, it).winner == Player.TWO }
-                ?: run {
-                    val humanState = state.copy(currentPlayer = Player.ONE, selectedHandPiece = null, selectedBoardPos = null)
-                    val blockCells = generateMoves(humanState, Player.ONE)
-                        .filter { applyMove(humanState, it).winner == Player.ONE }
-                        .map { it.toRow to it.toCol }.toSet()
-                    if (blockCells.isNotEmpty())
-                        moves.firstOrNull { (it.toRow to it.toCol) in blockCells }
-                    else null
-                }
+                ?: defendingMove(state, moves)
                 ?: moves.random()
         }
         Difficulty.HARD -> {
